@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Твенг-эксперт 3.0</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f4f7f6;
+            color: #2d3436;
+        }
+
+        .container {
+            text-align: center;
+            background: white;
+            padding: 2.5rem;
+            border-radius: 40px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.08);
+            width: 320px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1 { font-size: 1.2rem; margin-bottom: 1rem; text-transform: uppercase; letter-spacing: 1px; color: #636e72; }
+
+        .gauge-wrapper {
+            width: 70px;
+            height: 350px;
+            background: #dfe6e9;
+            border-radius: 35px;
+            position: relative;
+            overflow: hidden;
+            border: 6px solid #fff;
+            box-shadow: inset 0 4px 15px rgba(0,0,0,0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .gauge-fill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 0%;
+            background-color: #55efc4;
+            /* Плавность: 0.4 секунды сделают движение "дорогим" и тягучим */
+            transition: height 0.4s cubic-bezier(0.17, 0.67, 0.83, 0.67), background-color 0.3s;
+        }
+
+        .value-label {
+            font-size: 2.8rem;
+            font-weight: 900;
+            margin-bottom: 1.5rem;
+            color: #2d3436;
+        }
+
+        button {
+            background-color: #0984e3;
+            color: white;
+            border: none;
+            padding: 20px 45px;
+            border-radius: 50px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 8px 20px rgba(9, 132, 227, 0.3);
+            transition: all 0.3s;
+        }
+
+        button:active { transform: scale(0.95); }
+        button.active { background-color: #d63031; box-shadow: 0 8px 20px rgba(214, 48, 49, 0.3); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Твенг: Качество</h1>
+        
+        <div class="gauge-wrapper">
+            <div class="gauge-fill" id="gaugeFill"></div>
+        </div>
+
+        <div class="value-label" id="twangValue">0%</div>
+
+        <button id="startBtn">Анализ качества</button>
+    </div>
+
+    <script>
+        let audioContext;
+        let analyser;
+        let isAnalysing = false;
+
+        const startBtn = document.getElementById('startBtn');
+        const gaugeFill = document.getElementById('gaugeFill');
+        const twangValueLabel = document.getElementById('twangValue');
+
+        startBtn.onclick = async () => {
+            if (isAnalysing) {
+                location.reload();
+                return;
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                isAnalysing = true;
+                startBtn.innerText = "Стоп";
+                startBtn.classList.add('active');
+
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                const microphone = audioContext.createMediaStreamSource(stream);
+                
+                analyser.fftSize = 2048;
+                microphone.connect(analyser);
+
+                const bufferLength = analyser.frequencyBinCount;
+                const dataArray = new Uint8Array(bufferLength);
+
+                function update() {
+                    if (!isAnalysing) return;
+                    
+                    analyser.getByteFrequencyData(dataArray);
+
+                    let twangSum = 0;
+                    let twangCount = 0;
+                    let totalSum = 0;
+
+                    const sampleRate = audioContext.sampleRate;
+                    
+                    for (let i = 0; i < bufferLength; i++) {
+                        const amplitude = dataArray[i];
+                        const frequency = i * sampleRate / analyser.fftSize;
+                        
+                        totalSum += amplitude;
+
+                        // НОВАЯ ЛОГИКА: Фокусируемся на "Золотом сечении" твенга 2800-3400 Гц
+                        if (frequency >= 2800 && frequency <= 3400) {
+                            twangSum += amplitude;
+                            twangCount++;
+                        }
+                    }
+
+                    // Считаем среднюю громкость в целевом диапазоне и во всем спектре
+                    let avgTwang = twangCount > 0 ? twangSum / twangCount : 0;
+                    let avgTotal = totalSum / bufferLength;
+
+                    // КОЭФФИЦИЕНТ СТРОГОСТИ:
+                    // Мы смотрим, во сколько раз "певческий звон" выше среднего фона.
+                    // Если он выше в 5 раз — это отличный результат.
+                    let qualityScore = avgTotal > 0 ? (avgTwang / (avgTotal * 5)) * 100 : 0;
+
+                    // Ограничиваем от 0 до 100
+                    let displayValue = Math.min(Math.max(Math.round(qualityScore), 0), 100);
+
+                    // Обновляем шкалу и текст
+                    gaugeFill.style.height = displayValue + '%';
+                    twangValueLabel.innerText = displayValue + '%';
+
+                    // ЦВЕТ: всё также от зеленого к красному
+                    let hue = 120 - (displayValue * 1.2);
+                    gaugeFill.style.backgroundColor = `hsl(${hue}, 80%, 50%)`;
+
+                    requestAnimationFrame(update);
+                }
+
+                update();
+
+            } catch (err) {
+                alert("Микрофон недоступен. Проверьте настройки разрешений.");
+            }
+        };
+    </script>
+</body>
+</html>
